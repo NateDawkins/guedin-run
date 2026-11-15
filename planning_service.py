@@ -11,7 +11,7 @@ from pathlib import Path
 from athlete_context import today, stamp
 from coach_service import CoachError
 from workout_contract import normalize_session, session_input
-from planning_constraints import constraint_errors
+from planning_constraints import constraint_errors, explanation_errors
 
 
 def fingerprint(context):
@@ -41,6 +41,8 @@ PROPOSAL_TOOL = {
         }),
         'sessions': {'type': 'array', 'maxItems':14, 'items': object_schema({
             'date': {'type': 'string', 'description': 'Date ISO future ou aujourd’hui, dans la semaine choisie.'},
+            'time_slot': {'type':'string', 'enum':['unspecified','morning','midday','evening'],
+                          'description':'Créneau déclaré : morning=matin, midday=midi, evening=soir. unspecified si non précisé. Respecter running_time_slots ; justifier dans purpose un créneau conditionnel.'},
             'name': {'type': 'string', 'description': 'Nom QUALITATIF de la séance, sans durée totale ni nombre de répétitions. Exemples : Endurance fondamentale, Seuil long. Les durées et fractions affichées sont calculées par l’application depuis les blocs.'},
             'sport': {'type': 'string', 'enum': ['running', 'climbing', 'cycling']},
             'category': {'type': 'string', 'enum': ['ef', 'long', 'threshold', 'specific', 'vo2', 'recovery', 'other']},
@@ -171,7 +173,8 @@ class PlanningService:
                 raise CoachError('Une proposition ne peut pas modifier les jours passés ni sortir de sa semaine.', 400)
             per_day[value['date']] = per_day.get(value['date'], 0) + 1
             if per_day[value['date']] > 2:
-                raise CoachError('Au maximum deux séances par jour.', 400)
+                errors.append({'path':f'sessions[{index}]','date':value['date'],
+                               'error':'Au maximum deux séances par jour.'})
             if value['sport'] not in ('running', 'climbing', 'cycling', 'other') or value['category'] not in ('ef', 'long', 'threshold', 'specific', 'vo2', 'recovery', 'other'):
                 raise CoachError('Sport ou type de séance invalide.', 400)
             if value['sport'] == 'other' and isinstance(value.get('title'), str) and value['title'].lower().startswith(('repos','jour sans','journée sans')):
@@ -196,6 +199,11 @@ class PlanningService:
         coaching = {k: text_field(v, limits[k], 'Explication de semaine') for k, v in coaching.items()}
         if coaching and any(not s['purpose'] for s in sessions):
             raise CoachError('Chaque séance doit expliquer son intérêt dans la préparation.', 400)
+        claims = explanation_errors(sessions, coaching)
+        if claims:
+            error = CoachError('\n'.join(e['error'] for e in claims), 400)
+            error.details = claims
+            raise error
         return {'week_start': payload['week_start'], 'summary': summary, 'coaching': coaching, 'sessions': sorted(sessions, key=lambda s: s['date'])}
 
     def snapshot(self):
@@ -251,8 +259,9 @@ class PlanningService:
             p['before'] = [normalize_session(s, strict=False) for s in json.loads(p.pop('before_json'))]
             p['coaching'] = json.loads(p.pop('coaching_json'))
             p['normalizations'] = json.loads(p.pop('normalizations_json'))
-            p['request_constraints'] = json.loads(p.pop('request_constraints_json'))
-            p['constraint_errors'] = constraint_errors(p['sessions'], p['request_constraints'])
+            p['request_constraints'] = self.proposal_constraints(r) if p['status'] == 'pending' else json.loads(r['request_constraints_json'])
+            p.pop('request_constraints_json')
+            p['constraint_errors'] = constraint_errors(p['sessions'], p['request_constraints']) + explanation_errors(p['sessions'], p['coaching'])
             p['integrity'] = {'valid': all(s['integrity']['valid'] for s in p['sessions']) and not p['constraint_errors']}
             stale = p['base_revision'] != snapshot['revision'] or p['context_hash'] != current_hash
             dates_passed = any(s['date'] < snapshot['today'] for s in p['sessions'])
@@ -269,6 +278,22 @@ class PlanningService:
         return {k: v for k, v in state.items() if k != 'proposals'} | {
             'pending_proposals': [{k: p[k] for k in ('id', 'week_start', 'summary', 'sessions', 'coaching')}
                 for p in state['proposals'] if p['status'] == 'pending'][:2]}
+
+    def proposal_constraints(self, row):
+        """Recheck legacy pending proposals against their own recorded request,
+        never today's unrelated discussion. No stored transcript is rewritten.
+        """
+        constraints = json.loads(row['request_constraints_json'])
+        if 'requires_running' in constraints:
+            return constraints
+        from planning_constraints import request_constraints
+        with self.connect() as db:
+            turn = db.execute('SELECT context_json FROM turns WHERE request_id=?', (row['request_id'],)).fetchone()
+            messages = db.execute('SELECT user_text,created FROM turns WHERE conversation_id=? AND created<=? ORDER BY created DESC LIMIT 50',
+                                  (row['conversation_id'],row['created'])).fetchall()
+        context = json.loads(turn[0]) if turn and turn[0] else {}
+        recovered = request_constraints(context, [{'role':'user','content':r[0],'created':r[1]} for r in reversed(messages)])
+        return constraints | {k:recovered[k] for k in ('requires_running','requested_running_sessions','running_time_slots','conditional_running_weekdays')}
 
     def decide(self, proposal_id, decision):
         if decision not in ('accept', 'reject') or not isinstance(proposal_id, str):
@@ -290,7 +315,7 @@ class PlanningService:
                 sessions = json.loads(row['sessions_json'])
                 # Recheck the rolling date window at the instant of acceptance.
                 self.validate({'week_start': row['week_start'], 'summary': row['summary'],
-                    'coaching': json.loads(row['coaching_json']), 'sessions': [session_input(s) for s in sessions]}, json.loads(row['request_constraints_json']))
+                    'coaching': json.loads(row['coaching_json']), 'sessions': [session_input(s) for s in sessions]}, self.proposal_constraints(row))
                 prior = db.execute('SELECT sessions_json FROM planning_weeks WHERE week_start=?', (row['week_start'],)).fetchone()
                 past = [s for s in json.loads(prior[0]) if s['date'] < self.clock().isoformat()] if prior else []
                 db.execute('INSERT OR REPLACE INTO planning_weeks (week_start,sessions_json,updated,proposal_id,coaching_json,normalizations_json,request_constraints_json) VALUES (?,?,?,?,?,?,?)',
