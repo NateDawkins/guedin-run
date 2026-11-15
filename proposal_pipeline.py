@@ -89,6 +89,12 @@ def prepare_model_proposal(payload, messages=(), constraints=None):
                 'message':f'« {raw_name} » placé le {scheduled}, conformément au jour que vous avez déclaré. Contenu de séance conservé.'})
             session['date']=scheduled
         sessions.append(session)
+        slot = session.get('time_slot', 'unspecified')
+        slot_label = {'morning':'matin','midday':'midi','evening':'soir'}.get(slot)
+        if slot_label and not session.get('notes','').startswith('Créneau : '):
+            conditional = sport == 'running' and day.weekday() in constraints.get('conditional_running_weekdays', [])
+            prefix = f'Créneau : {slot_label}' + (' (possibilité conditionnelle déclarée ; voir la justification de la séance)' if conditional else '') + '. '
+            session['notes'] = prefix + session.get('notes', '')
         is_v3 = 'name' in session
         if is_v3 and 'title' in session:
             raise CoachError(f'Séance {index+1} : nom et titre sont fournis en double.', 400)

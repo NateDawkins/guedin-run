@@ -1,0 +1,6 @@
+{
+  "name": "guedin-run-browser-tests",
+  "private": true,
+  "scripts": { "test": "node planning-recovery.cjs" },
+  "devDependencies": { "playwright": "1.65.1" }
+}

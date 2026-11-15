@@ -1,5 +1,38 @@
 # Guedin Run — maquette et prototype Garmin
 
+## Génération des semaines multisports — 15 novembre 2026
+
+Le format de `propose_week` utilise désormais **un seul schéma de séance** avec un champ sport, au lieu de variantes `anyOf` par sport dans le tableau. Une comparaison ciblée avec le modèle du projet a reproduit trois escalades le mardi avec l'ancien format, puis les trois activités distinctes attendues avec le format unique. Deux autres générations réelles avec le nouveau format ont confirmé mardi escalade, vendredi course et dimanche course. Ces essais utilisent uniquement des activités fictives de 60 secondes ; aucune séance personnelle n'est créée.
+
+L'API contraint toujours les dates à l'horizon autorisé et les sports possibles. Les relations date/sport/créneau figurent explicitement dans les instructions et sont vérifiées par l'application, ainsi que l'appartenance à la semaine choisie, les doublons, les sorties demandées et l'acceptation explicite. Un modèle peut encore produire une proposition invalide : elle reste bloquée et ne modifie pas le calendrier. La version serveur est `running-coach-v7-flat-multisport`.
+
+Validation : **176 tests Python**, **32 tests JavaScript**, et un parcours **Playwright/Edge** en stockage temporaire séparé. Le parcours part d'une réponse API erronée, vérifie le blocage, reprend la proposition, examine les trois dates distinctes, accepte uniquement dans la base fictive et retrouve la semaine après rechargement. Les réponses API du navigateur sont simulées ; les générations réelles sont testées séparément. Aperçu fictif : [proposition récupérée](docs/previews/multisport-recovery.png).
+
+Pour reproduire les contrôles sans appels externes :
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+node --test tests/*.test.cjs
+Push-Location tests/browser
+npm ci
+npm test
+Pop-Location
+```
+
+Le test navigateur utilise Microsoft Edge installé et Python dans `.venv`. Il écoute sur le port local 8879 (configurable avec `GUEDIN_TEST_PORT`) et refuse de réutiliser un serveur déjà présent. Il ne consulte ni la clé OpenAI ni les bases personnelles. Le contrôle d'intégration réel est volontairement séparé et payant : `.\.venv\Scripts\python.exe tests/check_multisport_live.py --live` effectue au maximum deux appels avec des données fictives. Il n'est jamais exécuté par `unittest` ou Playwright.
+
+## Programmes cohérents et disponibilités par créneau — 15 novembre 2026
+
+Les propositions bloquent désormais les doublons de même date, sport et blocs, même sous deux titres différents. Une demande identifiée de semaine avec course ne peut plus être satisfaite par seulement de l'escalade ; un nombre de sorties explicitement demandé est vérifié sans imposer le minimum de fréquence du profil. Le repos explicitement demandé reste possible. Toutes les erreurs détectées de répartition quotidienne sont transmises avec les sorties manquantes pour reconstruire la demande complète, au lieu de simplement réduire les copies jusqu'à deux par jour. Une seule tentative automatique de correction reste autorisée ; une réponse encore invalide n'est pas proposée à l'acceptation.
+
+L'explication commence par un comptage calculé depuis les séances réelles. Les annonces directes de sorties absentes et certains nombres de sorties contradictoires dans la justification sont bloqués. Ce contrôle déterministe porte sur des formulations explicites, pas sur toutes les nuances possibles d'un récit ; il ne garantit pas la qualité sportive de la réponse du modèle.
+
+Les jours coordonnés (« mercredi et jeudi je ne pourrai pas courir ») restent ensemble. Les restrictions de soir et exceptions de midi sont distinctes d'une indisponibilité totale. Le champ `time_slot` (matin/midi/soir/non précisé) est transmis au modèle, conservé jusqu'à l'acceptation et affiché dans les consignes. Un créneau restreint doit être précisé ; les possibilités conditionnelles sont signalées, justifiées par le coach et restent à examiner avant acceptation. Une disponibilité large explicitement corrigée peut rouvrir le jour. L'extraction est bornée à des formulations françaises explicites et à cette discussion : en cas d'ambiguïté, le coach doit demander une précision. Aucune mémoire durable n'est créée.
+
+Les anciennes propositions en attente sont revérifiées avec leur demande enregistrée : les doublons et programmes sans la course demandée deviennent non acceptables, sans réécriture des conversations ni modification du calendrier personnel. Redémarrer `run-app.cmd`, puis demander une nouvelle proposition complète dans la discussion. Aucun programme n'est appliqué automatiquement. La limite de sortie reste 6 500 tokens, distincte de la taille du contexte ; elle n'était pas à l'origine de l'incident.
+
+Version du coach : `running-coach-v6-coherent-planning`. Validation hors connexion : 174 tests Python et 32 tests JavaScript réussis, dont reproduction synthétique des copies d'escalade, réparation complète, blocage d'une réparation incomplète, créneaux et revalidation des anciennes propositions. Aucun appel OpenAI, modification Garmin ou transfert montre pour ces validations.
+
 ## Contexte des analyses enrichi — 15 novembre 2026
 
 Les nouvelles analyses individuelles reçoivent des fenêtres de **60 secondes de durée chronométrée Garmin** : FC (dont médianes des quinze premières/dernières secondes), vitesse avec arrêts conservés, altitude, température du capteur, puissance, cadence, vitesse ajustée à la pente et certaines dynamiques de course, selon disponibilité. Les statistiques sont non pondérées ; elles ne remplacent pas les moyennes Garmin. Les fenêtres sont [début, fin[, sans interpolation, avec compteurs de valeurs valides, trous et temps rejetés. Les canaux absents restent inconnus. Limites explicites : 100 000 échantillons examinés, 360 fenêtres (six premières heures), 200 tours ; la dernière fenêtre peut être partielle. Aucune série brute, coordonnée GPS ou fichier FIT n'est transmis.
