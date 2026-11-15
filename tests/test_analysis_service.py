@@ -167,3 +167,35 @@ class AnalysisTests(unittest.TestCase):
         self.assertIsNone(values['distance_m'])
         self.assertIsNone(values['timer_duration_s'])
         self.assertEqual(values['missing_distance_count'],1)
+
+    def test_enriched_context_reaches_provider_and_changes_invalidate_analysis(self):
+        db=open_database(self.path)
+        with db:
+            for name, raw in [('laps',{'activityId':1,'lapDTOs':[{'distance':1000,'duration':300,'elevationGain':12,'elevationLoss':8,'averagePower':240}]}),
+                              ('hr_zones',[{'zoneNumber':2,'secsInZone':120,'zoneLowBoundary':125}]),
+                              ('weather',{'temp':None,'latitude':48})]:
+                db.execute("INSERT INTO resources VALUES (?,?,?,NULL,'ok',NULL,?,?)",(1,name,json.dumps(raw),'now','now'))
+            for t in range(120):
+                db.execute('INSERT INTO samples VALUES (?,?,?)',(1,t,json.dumps({'sumDuration':t,'directHeartRate':140+t/10,'directElevation':50,'directPower':240,'directAirTemperature':15,'directLongitude':2})))
+        db.close()
+        self.add_activity('2',day='2026-11-01')
+        self.add_activity('3',day='2026-11-05')  # Future relative to analysed activity.
+        self.add_activity('4',day='2026-11-01',distance=20000)
+        self.athlete.save_note({'activity_id':'2','text':'Ressenti comparable fictif'})
+        first=self.service.generate(self.request())
+        packet=self.calls[-1]['analysis_request']
+        self.assertEqual(packet['details']['laps'][0]['elevation_gain_m'],12)
+        self.assertEqual(len(packet['details']['series']['minute_windows']['windows']),2)
+        self.assertEqual(packet['details']['hr_zones']['zones'][0]['duration_s'],120)
+        self.assertEqual([a['id'] for a in packet['comparable_activities']['activities']],['2'])
+        self.assertIn('Ressenti comparable fictif',json.dumps(packet))
+        self.assertNotIn('Longitude',json.dumps(packet))
+        week=self.service.packet('week','2026-11-02')
+        self.assertNotIn('minute_windows',json.dumps(week))
+        self.assertIn('hr_zones',week['activity_detail_summaries']['activities'][0])
+        db=open_database(self.path)
+        with db:
+            db.execute("UPDATE samples SET metrics_json=? WHERE activity_id=1 AND sample_index=0",(json.dumps({'sumDuration':0,'directHeartRate':140,'directElevation':500,'directPower':100}),))
+        db.close()
+        self.assertTrue(self.service.detail('activity','1')['analyses'][0]['stale'])
+        self.assertEqual(len(self.calls),1)

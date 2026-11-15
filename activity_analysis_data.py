@@ -6,11 +6,17 @@ from contextlib import closing
 from pathlib import Path
 
 from athlete_context import number
+from activity_analysis_windows import minute_windows, environmental_context, channel_summary
 
 
 LAP_FIELDS = {'lapIndex': 'index', 'distance': 'distance_m', 'duration': 'timer_duration_s',
               'elapsedDuration': 'elapsed_duration_s', 'movingDuration': 'moving_duration_s',
-              'averageSpeed': 'average_speed_mps', 'averageHR': 'average_hr_bpm', 'maxHR': 'max_hr_bpm'}
+              'averageSpeed': 'average_speed_mps', 'averageHR': 'average_hr_bpm', 'maxHR': 'max_hr_bpm',
+              'elevationGain': 'elevation_gain_m', 'elevationLoss': 'elevation_loss_m',
+              'averageRunCadence': 'average_cadence_spm', 'averagePower': 'average_power_w',
+              'maxPower': 'max_power_w', 'avgGradeAdjustedSpeed': 'grade_adjusted_speed_mps',
+              'groundContactTime': 'ground_contact_ms', 'strideLength': 'stride_length_cm',
+              'verticalOscillation': 'vertical_oscillation_cm'}
 
 
 def pace_label(seconds):
@@ -33,7 +39,7 @@ def details_for(path, activity_id):
         result['limits'].append('Aucune base détaillée disponible.')
         return result
     with closing(sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro', uri=True)) as db:
-        for name in ('laps', 'splits', 'details'):
+        for name in ('laps', 'splits', 'details', 'weather', 'hr_zones'):
             row = db.execute('SELECT data_json,status,succeeded_at FROM resources WHERE activity_id=? AND name=?', (activity_id,name)).fetchone()
             if not row:
                 result['resources'].append({'name': name, 'status': 'not_imported'})
@@ -41,7 +47,9 @@ def details_for(path, activity_id):
             result['resources'].append({'name': name, 'status': row[1], 'imported_at': row[2], 'cached_data_available': bool(row[0])})
             if row[1] != 'ok':
                 result['limits'].append(f'{name} : dernière récupération {row[1]}, les éventuelles données précédentes peuvent être anciennes.')
-            if name == 'details' or result['laps'] or not row[0]:
+            if name in ('weather', 'hr_zones') and row[0]:
+                result[name] = environmental_context(name, json.loads(row[0]))
+            if name not in ('laps', 'splits') or result['laps'] or not row[0]:
                 continue
             raw = json.loads(row[0])
             if not isinstance(raw, dict) or str(raw.get('activityId', activity_id)) != str(activity_id):
@@ -66,9 +74,10 @@ def details_for(path, activity_id):
         has_samples = db.execute("SELECT 1 FROM sqlite_master WHERE name='samples'").fetchone()
         if has_samples:
             total = db.execute('SELECT COUNT(*) FROM samples WHERE activity_id=?', (activity_id,)).fetchone()[0]
-            speeds, hearts, buckets = [], [], []
+            speeds, hearts, buckets, records = [], [], [], []
             for index,(raw,) in enumerate(db.execute('SELECT metrics_json FROM samples WHERE activity_id=? ORDER BY sample_index LIMIT 100000', (activity_id,))):
                 data = json.loads(raw)
+                records.append(data)
                 speed, hr, elapsed = number(data.get('directSpeed')), number(data.get('directHeartRate')), number(data.get('sumDuration'))
                 if speed is not None and speed > 0:
                     speeds.append(speed)
@@ -91,6 +100,8 @@ def details_for(path, activity_id):
                     series['quarters'].append({'quarter': quarter+1, 'sample_count': len(subset),
                         'median_moving_speed_mps': round(statistics.median(vs),3) if vs else None,
                         'median_hr_bpm': round(statistics.median(hs),1) if hs else None})
+            series['minute_windows'] = minute_windows(records)
+            series['channel_summary'] = channel_summary(records)
             result['series'] = series
     result['limits'] += ['Un tour Garmin n’est pas automatiquement une fraction du programme. Aucun alignement automatique des fractions n’est affirmé.',
                          'Les statistiques par quart ne constituent pas une mesure de dérive cardiaque corrigée de l’allure, du terrain ou des pauses.']

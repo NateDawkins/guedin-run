@@ -1,5 +1,19 @@
 # Guedin Run — maquette et prototype Garmin
 
+## Contexte des analyses enrichi — 15 novembre 2026
+
+Les nouvelles analyses individuelles reçoivent des fenêtres de **60 secondes de durée chronométrée Garmin** : FC (dont médianes des quinze premières/dernières secondes), vitesse avec arrêts conservés, altitude, température du capteur, puissance, cadence, vitesse ajustée à la pente et certaines dynamiques de course, selon disponibilité. Les statistiques sont non pondérées ; elles ne remplacent pas les moyennes Garmin. Les fenêtres sont [début, fin[, sans interpolation, avec compteurs de valeurs valides, trous et temps rejetés. Les canaux absents restent inconnus. Limites explicites : 100 000 échantillons examinés, 360 fenêtres (six premières heures), 200 tours ; la dernière fenêtre peut être partielle. Aucune série brute, coordonnée GPS ou fichier FIT n'est transmis.
+
+Les tours ajoutent D+/D−, puissance, cadence et dynamiques disponibles. Ils restent distincts des fractions prévues : aucune correspondance automatique n'est affirmée. Le programme associé par l'utilisateur reste fourni pour comparer intention et réalisé. Les temps par zone cardiaque proviennent de l'activité Garmin avec leurs bornes, sans supposer qu'elles correspondent au profil actuel. La météo associée est filtrée ; lorsque ses unités ne sont pas confirmées, température et vent bruts ne doivent pas être interprétés quantitativement. La température du capteur est distincte de la météo. Les amplitudes d'altitude ne sont pas un calcul de D+ cumulé ; aucune dérive corrigée ni mesure validée de récupération n'est déduite.
+
+Le contexte ajoute jusqu'à cinq résumés et ressentis antérieurs de même sport, de distance ±20 %, sur les 56 jours précédents (1 000 activités examinées maximum). Cela ne garantit pas des conditions ou efforts comparables. Le profil, les mémoires actives et le recul de huit semaines restent fournis. Les bilans hebdomadaires ajoutent des compléments compacts pour vingt activités au maximum, sans chronologies par minute ; leurs totaux continuent à inclure toutes les activités.
+
+L'import historique par période reste limité aux résumés. Pour récupérer les détails d'une activité ancienne : `.\import-garmin.cmd --activity-id IDENTIFIANT` (remplacer IDENTIFIANT par son numéro Garmin). L'analyse ne déclenche aucun import réseau. La nouvelle version est `post-activity-v7-minute-context` ; les analyses enregistrées ne sont ni réécrites ni régénérées automatiquement, et leur contexte sauvegardé reste consultable.
+
+Validation : 156 tests Python hors connexion réussis, dont limites de fenêtres, trous, valeurs absentes, filtrage des données privées, zones, transmission au coach simulé et invalidation des analyses après modification des données. Vérification locale sur trois imports : agrégats produits sans coordonnées GPS ; aucun appel OpenAI ou Garmin.
+
+
+
 ## Plusieurs objectifs de course — 9 novembre 2026
 
 Le profil permet désormais d’ajouter plusieurs courses et de les retrouver par année sur l’accueil, dans le programme et dans le contexte du coach. Chaque fiche précise le nom, le format (route, trail, backyard ou autre), la priorité A/B/C, une date exacte ou seulement un mois, la distance et le dénivelé s’ils sont connus, un temps visé facultatif, l’intention de résultat et le contexte de la course. Une date peut rester à confirmer. Pour une backyard, une intention en boucles, durée ou distance est un texte déclaré : aucune distance totale n’est déduite du format.
