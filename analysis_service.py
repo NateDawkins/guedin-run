@@ -14,7 +14,7 @@ from activity_calendar import sport_family
 from athlete_metrics import heart_rate_reference, cardiac_comparison
 from training_history import history_summary,coverage,import_windows
 
-ANALYSIS_VERSION = 'post-activity-v6-race-goals'
+ANALYSIS_VERSION = 'post-activity-v7-minute-context'
 
 
 def evidence_hash(value):
@@ -109,7 +109,7 @@ class AnalysisService:
                 comparison['limits'] = 'La durée globale inclut échauffement, fractions et récupérations ; elle ne mesure pas à elle seule le respect des fractions.'
             athlete_state=self.athlete.state()
             reference=heart_rate_reference(athlete_state['profile'],athlete_state.get('reference_imports'))
-            return {'kind':kind,'activity':activity,'comparison':comparison,'cardiac_comparison':cardiac_comparison(activity,reference),'details':details_for(self.athlete.activities_file,target)}
+            return {'kind':kind,'activity':activity,'comparable_activities':self.comparable_activities(activity),'comparison':comparison,'cardiac_comparison':cardiac_comparison(activity,reference),'details':details_for(self.athlete.activities_file,target)}
         if kind != 'week' or not isinstance(target,str):
             raise CoachError('Type d’analyse invalide.',400)
         try:
@@ -146,10 +146,40 @@ class AnalysisService:
                 group['timer_duration_s'] = None
         return {'kind':kind,'week_start':target,'week_end':end.isoformat(),'as_of':self.planner.clock().isoformat(),
                 'complete_week': self.planner.clock()>end,'activities':activities,'planned_sessions':planned,'confirmed_links':linked,
+                'activity_detail_summaries':self.week_details(activities),
                 'coverage':coverage(import_windows(self.athlete.activities_file),start,min(end,self.planner.clock())),
                 'totals':{'activity_count':len(activities),'with_note_count':sum(bool(a['note']) for a in activities),'by_sport':by_sport},
                 'limits':['Toutes les activités locales de la période sont comptées, indépendamment des débriefs et analyses.',
                           'L’import récent ne garantit pas l’exhaustivité de toute la semaine Garmin. Une activité sans association n’est pas une séance manquée.']}
+
+    def week_details(self, activities):
+        # Keep weekly packets bounded: no minute timeline or duplicated lap tables.
+        items = []
+        for activity in activities[:20]:
+            detail = details_for(self.athlete.activities_file, activity['id'])
+            series = detail.get('series', {})
+            items.append({'activity_id':activity['id'],
+                          'series':{k:v for k,v in series.items() if k != 'minute_windows'},
+                          'hr_zones':detail.get('hr_zones'), 'weather':detail.get('weather'),
+                          'lap_observations':detail.get('computed_observations'),
+                          'resources':detail['resources'], 'limits':detail['limits']})
+        return {'activities':items, 'omitted_activity_count':max(0,len(activities)-20),
+                'limits':'Compléments des vingt premières activités au maximum ; chronologies et tableaux de tours réservés aux analyses individuelles. Les totaux hebdomadaires incluent toutes les activités.'}
+
+    def comparable_activities(self, activity):
+        """Past same-sport distance matches; resemblance is not equivalent effort."""
+        day = (activity.get('date') or '')[:10]
+        if not day:
+            return {'activities': [], 'limits': 'Date inconnue.'}
+        end = date.fromisoformat(day) - timedelta(days=1)
+        rows = self.athlete.activities(limit=1001, start=(end-timedelta(days=55)).isoformat(), end=end.isoformat())
+        distance = activity.get('distance_m')
+        candidates = [a for a in rows[:1000] if a['sport'] == activity['sport'] and distance and distance > 0
+                      and a.get('distance_m') is not None and .8 * distance <= a['distance_m'] <= 1.2 * distance]
+        return {'activities': candidates[:5], 'selection': 'Même sport, distance ±20 %, 56 jours précédents, cinq plus récentes.',
+                'truncated_history': len(rows) > 1000,
+                'limits': 'Résumés et ressentis déclarés seulement. Aucune équivalence de terrain, météo, intention ou effort garantie. '
+                          'Historique importé potentiellement incomplet ; aucune progression physiologique déduite automatiquement.'}
 
     def context(self, kind, target, packet=None):
         base = self.athlete.snapshot()

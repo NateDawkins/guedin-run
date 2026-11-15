@@ -21,7 +21,7 @@ class CoachGatewayTests(unittest.TestCase):
             call_openai('test-key','test-model',[{'role':'user','content':'Ma régularité ?'}],{'analysis_request':{'kind':'activity'},'planning':{}})
             body=json.loads(request.call_args.args[0].data)
         self.assertNotIn('tools',body)
-        self.assertIn('post-activity-v6-race-goals',body['instructions'])
+        self.assertIn('post-activity-v7-minute-context',body['instructions'])
         self.assertFalse(body['store'])
         self.assertNotIn('reasoning',body)
 
