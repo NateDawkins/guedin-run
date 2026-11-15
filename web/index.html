@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e0c13">
+  <meta name="description" content="Guedin Run — votre espace de course, de progression et de coaching.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/guedin-mascot.png" type="image/png">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="guedin.css">
+  <link rel="stylesheet" href="race-goals.css">
+  <link rel="preload" as="image" href="assets/guedin-propulsion.png">
+  <link rel="apple-touch-icon" href="assets/guedin-mascot.png">
+  <title>Guedin Run — Votre rythme, votre trajectoire</title>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand-lockup"><button class="mascot-button brand-mascot" data-mascot aria-label="Animer la mascotte Guedin" title="Un petit coup de roues ?"><span class="mascot-sprite" aria-hidden="true"></span></button><a href="#today" class="brand" aria-label="Guedin Run, accueil"><span class="guedin-wordmark">Guedin<span class="run-word">Run</span><small>LE CLUB. VOTRE RYTHME.</small></span></a></div>
+      <div class="sidebar-label">VOTRE ESPACE</div>
+      <nav id="desktop-nav" aria-label="Navigation principale"></nav>
+      <div class="sidebar-bottom"><div class="connection"><span class="status-dot"></span> FORERUNNER 955</div><p>Les chronos sérieux. L’ego en option.</p><button class="profile-button" data-view="profile"><span class="avatar">N</span><span>Mon espace<small>Objectif 10 kilomètres</small></span><span class="profile-arrow">↗</span></button></div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar"><div class="mobile-brand"><button class="mascot-button" data-mascot aria-label="Animer la mascotte Guedin"><span class="mascot-sprite" aria-hidden="true"></span></button><a href="#today" aria-label="Guedin Run, accueil">Guedin <span>Run</span></a></div><div class="breadcrumb">VOTRE ESPACE <span>/</span> <strong id="breadcrumb">AUJOURD’HUI</strong></div><div class="top-actions"><span class="demo-badge">MAQUETTE <span>· DONNÉES D’EXEMPLE</span></span><button class="icon-button" data-action="about" aria-label="À propos de cette maquette" title="À propos">?</button></div></header>
+      <main id="main" tabindex="-1"></main>
+      <footer class="page-footer"><span>GUEDIN RUN / LE CLUB. VOTRE RYTHME.</span><span>LA COURSE, À NOTRE FAÇON</span></footer>
+    </div>
+    <nav id="mobile-nav" class="mobile-nav" aria-label="Navigation mobile"></nav>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <dialog id="modal"><div id="modal-content"></div></dialog>
+  <script src="app.js" defer></script>
+  <script src="v2.js" defer></script>
+  <script src="v3.js" defer></script>
+  <script src="guedin.js" defer></script>
+  <script src="athlete-ui.js" defer></script>
+  <script src="profile-metrics.js" defer></script>
+  <script src="garmin-references-ui.js" defer></script>
+  <script src="coach-format.js" defer></script>
+  <script src="planning-ui.js" defer></script>
+  <script src="training-ui.js" defer></script>
+  <script src="garmin-ui.js" defer></script>
+  <script src="voice.js" defer></script>
+  <script src="coach-api.js" defer></script>
+  <script src="analysis-ui.js" defer></script>
+  <script src="history-ui.js" defer></script>
+  <script src="race-goals.js" defer></script>
+</body>
+</html>
