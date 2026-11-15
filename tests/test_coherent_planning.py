@@ -186,6 +186,6 @@ class PlanningRegressionTests(unittest.TestCase):
     def test_schema_offers_explicit_slots_for_constrained_running(self):
         context = {'planning':{'today':'2026-11-01','weeks':[{'week_start':'2026-11-02'}]}}
         tool = proposal_tool_for(context)
-        branch = tool['parameters']['properties']['sessions']['items']['anyOf'][0]
+        branch = tool['parameters']['properties']['sessions']['items']
         self.assertIn('time_slot', branch['required'])
         self.assertIn('midday', branch['properties']['time_slot']['enum'])

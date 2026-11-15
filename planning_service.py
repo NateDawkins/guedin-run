@@ -64,7 +64,12 @@ PROPOSAL_TOOL = {
 
 
 def proposal_tool_for(context):
-    """Constrain dates and running availability in the API schema itself."""
+    """Use one session shape for mixed-sport arrays.
+
+    Per-sport anyOf branches produced repeated climbing sessions in the live
+    regression. Keep date/sport relations in explicit instructions and validate
+    them locally instead of branching the shape of each array element.
+    """
     tool = copy.deepcopy(PROPOSAL_TOOL)
     planning = context.get('planning', {})
     weeks = [w['week_start'] for w in planning.get('weeks', []) if 'week_start' in w]
@@ -76,26 +81,16 @@ def proposal_tool_for(context):
                       if (date.fromisoformat(week)+timedelta(days=i)).isoformat() >= planning.get('today', '')})
     properties = tool['parameters']['properties']
     properties['week_start']['enum'] = weeks
-    base = properties['sessions']['items']
-    others = []
-    for sport in ('climbing','cycling'):
-        other = copy.deepcopy(base)
-        other['properties']['sport']['enum'] = [sport]
-        other['properties']['category']['enum'] = ['other']
-        reserved = context.get('planning_request',{}).get('reserved_sport_weekdays',{}).get(sport)
-        dates=[d for d in allowed if reserved is None or date.fromisoformat(d).weekday()==reserved]
-        if dates:
-            other['properties']['date']['enum']=dates
-            others.append(other)
-    blocked = context.get('planning_request', {}).get('blocked_running_weekdays', [])
-    running_dates = [d for d in allowed if date.fromisoformat(d).weekday() not in blocked]
-    if running_dates:
-        running = copy.deepcopy(base)
-        running['properties']['sport']['enum'] = ['running']
-        running['properties']['date']['enum'] = running_dates
-        properties['sessions']['items'] = {'anyOf':[running]+others}
-    else:
-        properties['sessions']['items'] = {'anyOf':others}
+    constraints = context.get('planning_request', {})
+    dates_by_sport = {'running':[d for d in allowed if date.fromisoformat(d).weekday()
+                                not in constraints.get('blocked_running_weekdays', [])]}
+    for sport in ('climbing', 'cycling'):
+        reserved = constraints.get('reserved_sport_weekdays', {}).get(sport)
+        dates_by_sport[sport] = [d for d in allowed if reserved is None or date.fromisoformat(d).weekday() == reserved]
+    session = properties['sessions']['items']['properties']
+    session['date']['enum'] = allowed
+    session['sport']['enum'] = [sport for sport, dates in dates_by_sport.items() if dates]
+    tool['description'] += ' Chaque élément de sessions représente une activité distincte. Dates autorisées par sport : ' + json.dumps(dates_by_sport, ensure_ascii=False) + '. Respecter aussi running_time_slots et week_start. Les relations entre date, sport et créneau sont revérifiées par l’application.'
     return tool
 
 

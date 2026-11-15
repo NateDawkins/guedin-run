@@ -73,12 +73,17 @@ class CoachGatewayTests(unittest.TestCase):
         context={'planning':{'today':'2026-11-01','weeks':[{'week_start':'2026-10-26'},{'week_start':'2026-11-02'}]},
             'planning_request':{'blocked_running_weekdays':[3,4]}}
         tool=proposal_tool_for(context)
-        running,other,*_=tool['parameters']['properties']['sessions']['items']['anyOf']
-        self.assertNotIn('2026-11-06',running['properties']['date']['enum'])
-        self.assertIn('2026-11-06',other['properties']['date']['enum'])
-        self.assertNotIn('2026-11-09',other['properties']['date']['enum'])
-        self.assertNotIn('2026-10-31',running['properties']['date']['enum'])
-        self.assertEqual(running['properties']['blocks']['minItems'],1)
+        session=tool['parameters']['properties']['sessions']['items']
+        self.assertNotIn('anyOf',session)
+        self.assertEqual(session['properties']['sport']['enum'],['running','climbing','cycling'])
+        self.assertIn('2026-11-06',session['properties']['date']['enum'])
+        self.assertNotIn('2026-11-09',session['properties']['date']['enum'])
+        self.assertNotIn('2026-10-31',session['properties']['date']['enum'])
+        self.assertEqual(session['properties']['blocks']['minItems'],1)
+        import re
+        dates=json.loads(re.search(r'Dates autorisées par sport : (\{.*\})\.',tool['description']).group(1))
+        self.assertNotIn('2026-11-06',dates['running'])
+        self.assertIn('2026-11-06',dates['climbing'])
         self.assertNotIn('enum',PROPOSAL_TOOL['parameters']['properties']['week_start'])
 
     def test_repair_forces_function_and_sends_the_actual_candidate(self):
