@@ -17,7 +17,7 @@ TEST_CONTEXT = {
     'practice': '3 sorties par semaine, terrain plat, sortie longue le dimanche',
     'last_activity': 'Exemple : 40 minutes faciles, ressenti non renseigné',
 }
-PROMPT_VERSION = 'running-coach-v5-race-goals'
+PROMPT_VERSION = 'running-coach-v6-coherent-planning'
 MAX_COACH_OUTPUT_TOKENS = 6500
 DEFAULT_COACH_MODEL = 'gpt-6.1-terra'
 DEFAULT_REASONING_EFFORT = 'low'
@@ -36,7 +36,9 @@ def proposal_explanation(proposal):
     coaching = proposal.get('coaching', {}) if isinstance(proposal, dict) else {}
     if not isinstance(coaching, dict):
         return 'La proposition doit être vérifiée avant toute acceptation.'
-    parts = []
+    sessions = proposal.get('sessions', [])
+    running = sum(s.get('sport') == 'running' for s in sessions)
+    parts = [f'**Programme proposé : {running} sortie(s) de course et {len(sessions)-running} séance(s) dans les autres sports.**']
     for key, label in [('rationale', 'Les choix de cette semaine'), ('progression', 'Le lien avec ton objectif'), ('adaptation', 'Adapter selon tes sensations')]:
         if isinstance(coaching.get(key), str) and coaching[key].strip():
             parts.append(f'## {label}\n\n{coaching[key].strip()}')
@@ -305,7 +307,8 @@ class CoachService:
                 # asking the model to reconstruct a whole week from a bare error string.
                 context = {**context, 'proposal_validation': '\n'.join(e['error'] for e in errors),
                     'proposal_repair': {'candidate': result.get('proposal'), 'errors': errors,
-                        'instruction': 'Corriger cette proposition complète avec propose_week. Conserver les contraintes et les séances non concernées. Les blocs définissent les durées, les noms sont qualitatifs.'}}
+                        'request_requirements':context.get('planning_request', {}),
+                        'instruction': 'Reconstruire une semaine cohérente avec la demande utilisateur et toutes les contraintes, pas seulement faire disparaître une erreur technique. Une réduction de doublons ne remplace pas les sorties de course demandées. Corriger ensemble sessions et coaching ; conserver les séances valides non concernées. Les blocs définissent les durées, les noms sont qualitatifs. Si une proposition pertinente est impossible, ne pas annoncer des séances inexistantes.'}}
                 try:
                     result = self.recorded_call(request_id, 2, conversation_id, messages, context)
                     attempts = 2

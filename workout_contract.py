@@ -131,6 +131,10 @@ def normalize_session(value, strict=True):
     result = {'date': value['date'], 'title': clean_text(value['title'], 120, 'Titre'), 'sport': value['sport'],
         'category': value['category'], 'notes': clean_text(value['notes'], 1600, 'Consignes', True),
         'purpose': clean_text(value.get('purpose', ''), 2000, 'Objectif de séance', True), 'blocks': blocks, **metrics}
+    if 'time_slot' in value:
+        if value['time_slot'] not in ('unspecified', 'morning', 'midday', 'evening'):
+            raise CoachError('Créneau de séance invalide.', 400)
+        result['time_slot'] = value['time_slot']
     issues = consistency_issues(result)
     if strict and issues:
         raise CoachError('Séance incohérente : ' + ' '.join(issues), 400)
@@ -139,4 +143,4 @@ def normalize_session(value, strict=True):
 
 
 def session_input(value):
-    return {k: value[k] for k in ('date', 'title', 'sport', 'category', 'notes', 'purpose', 'blocks') if k in value}
+    return {k: value[k] for k in ('date', 'title', 'sport', 'category', 'notes', 'purpose', 'blocks', 'time_slot') if k in value}
