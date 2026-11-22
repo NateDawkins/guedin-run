@@ -84,6 +84,24 @@ class PlanningRegressionTests(unittest.TestCase):
     setUp = pipeline_tests.ProposalPipelineTests.setUp
     send = pipeline_tests.ProposalPipelineTests.send
 
+    def test_incomplete_tempo_is_blocked_and_repair_gets_specific_blocks(self):
+        self.planner.require_running_pace = True
+        self.payload = proposal()
+        self.payload['sessions'][0]['blocks'][1]['target'] = '4:25–4:35 min/km'
+        self.payload['sessions'][0]['blocks'][1]['recovery_target'] = '6:05/km ou FC 130 bpm'
+        result = self.send()
+        self.assertEqual(result['planning']['status'], 'blocked')
+        self.assertEqual(self.planner.state()['proposals'], [])
+        self.assertTrue(self.calls[0]['planning']['require_running_pace'])
+        paths = {error['path'] for error in self.calls[1]['proposal_repair']['errors']}
+        self.assertEqual(paths, {'sessions[0].blocks[0].target', 'sessions[0].blocks[1].recovery_target',
+                                 'sessions[0].blocks[2].target'})
+        self.payload['sessions'][0]['blocks'][0]['target'] = '5:50 min/km'
+        self.payload['sessions'][0]['blocks'][1]['recovery_target'] = '6:10–6:25 min/km'
+        self.payload['sessions'][0]['blocks'][2]['target'] = '6:00–6:10 min/km'
+        self.payload['sessions'].append(climbing())
+        self.assertEqual(self.send()['planning']['status'], 'proposed')
+
     def test_two_identical_sessions_are_blocked_even_with_different_titles(self):
         self.payload = proposal()
         self.payload['sessions'] = [climbing(), climbing()]

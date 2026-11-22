@@ -17,7 +17,7 @@ TEST_CONTEXT = {
     'practice': '3 sorties par semaine, terrain plat, sortie longue le dimanche',
     'last_activity': 'Exemple : 40 minutes faciles, ressenti non renseigné',
 }
-PROMPT_VERSION = 'running-coach-v7-flat-multisport'
+PROMPT_VERSION = 'running-coach-v8-watch-pace'
 MAX_COACH_OUTPUT_TOKENS = 6500
 DEFAULT_COACH_MODEL = 'gpt-6.1-terra'
 DEFAULT_REASONING_EFFORT = 'low'

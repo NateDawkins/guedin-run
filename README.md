@@ -1,5 +1,11 @@
 # Guedin Run — maquette et prototype Garmin
 
+## Allures pour la montre — 22 novembre 2026
+
+Les propositions de course en mode personnel exigent une allure (`m:ss min/km`) ou une plage (`m:ss–m:ss min/km`) pour chaque bloc, échauffement et retour au calme compris, et chaque récupération entre fractions. Les repères disponibles guident la proposition. Si un repère fiable manque, le coach doit demander une précision. Les autres sports restent au calendrier sans cible d’allure obligatoire.
+
+Garmin reçoit des cibles d’allure programmées pour chaque étape, avec les durées, distances et répétitions prévues. Une séance déjà validée qui manque de cibles affiche **Compléter les allures avec le coach** avant un nouvel envoi. Le bouton prépare un brouillon pour corriger les allures de la semaine à partir des séances existantes. La correction reste une proposition à examiner et accepter. Les séances déjà enregistrées et les reçus Garmin restent consultables. Les transferts engagés avec un reçu conservent leur format et leurs cibles d’origine.
+
 ## Génération des semaines multisports — 15 novembre 2026
 
 Le format de `propose_week` utilise désormais **un seul schéma de séance** avec un champ sport, au lieu de variantes `anyOf` par sport dans le tableau. Une comparaison ciblée avec le modèle du projet a reproduit trois escalades le mardi avec l'ancien format, puis les trois activités distinctes attendues avec le format unique. Deux autres générations réelles avec le nouveau format ont confirmé mardi escalade, vendredi course et dimanche course. Ces essais utilisent uniquement des activités fictives de 60 secondes ; aucune séance personnelle n'est créée.

@@ -80,6 +80,36 @@ class GarminWorkoutTests(unittest.TestCase):
         self.assertEqual([s['label'] for s in p['steps']].count('Récupération entre fractions'),2)
         self.assertTrue(p['steps'][1]['numeric_target'])
 
+    def test_watch_pace_policy_blocks_legacy_workout_before_garmin(self):
+        self.planner.require_running_pace = True
+        with self.assertRaisesRegex(CoachError, 'Allures à compléter.*Échauffement.*Récupération.*Retour au calme'):
+            self.preview()
+        with self.assertRaisesRegex(CoachError, 'Allures à compléter'):
+            self.service.send(self.key, 'old-preview-hash')
+        self.assertEqual(self.service.receipts(), [])
+        self.assertEqual((self.client.uploads, self.client.pushes), (0, 0))
+
+    def test_corrected_tempo_has_pace_alerts_on_every_step_and_keeps_loop(self):
+        self.planner.require_running_pace = True
+        self.s['blocks'][0]['target'] = '5:40–6:00 min/km'
+        self.s['blocks'][1].update(target='4:30–4:40 min/km', recovery_target='6:00–6:20 min/km')
+        self.s['blocks'][2]['target'] = '5:50–6:10 min/km'
+        with self.planner.connect() as db:
+            db.execute('UPDATE planning_weeks SET sessions_json=?', (json.dumps([self.s]),))
+        self.key = session_key(self.planner.snapshot()['weeks'][1]['sessions'][0])
+        preview = self.preview()
+        self.assertTrue(all(step['numeric_target'] for step in preview['steps']))
+        self.service.send(self.key, preview['preview_hash'])
+        payload = self.client.library[1]
+        warmup, loop, cooldown = payload['workoutSegments'][0]['workoutSteps']
+        self.assertEqual(loop['numberOfIterations'], 3)
+        self.assertTrue(loop['skipLastRestStep'])
+        work, recovery = loop['workoutSteps']
+        for step in (warmup, work, recovery, cooldown):
+            self.assertEqual(step['targetType']['workoutTargetTypeKey'], 'pace.zone')
+        self.assertAlmostEqual(work['targetValueOne'], 1000 / 280)
+        self.assertAlmostEqual(work['targetValueTwo'], 1000 / 270)
+
     def test_distance_fractions_and_pace_are_not_replaced_with_estimated_time(self):
         s=copy.deepcopy(self.s)
         s['title']='2 × 3 km spécifique'

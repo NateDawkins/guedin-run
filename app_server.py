@@ -134,6 +134,7 @@ def handler_class(service, athlete=None, audio=None, workouts=None, calendar=Non
                         for week in planning['weeks'] + [planning['previous_week']]:
                             for session in week['sessions']:
                                 session['session_key'] = session_key(session)
+                                session['pace_issues'] = service.planner.pace_errors(session, 0)
                         planning['garmin_transfers'] = workouts.receipts()
                     if calendar:
                         planning['calendar'] = calendar.state(planning)
@@ -284,7 +285,7 @@ def main():
         parser.error(str(error))
     athlete = AthleteContext(ROOT / '.local/athlete.sqlite3', ROOT / '.local/profile.json', ROOT / '.local/activities.sqlite3')
     database = ROOT / '.local/coach-personal.sqlite3'
-    planner = PlanningService(database, athlete.snapshot)
+    planner = PlanningService(database, athlete.snapshot, require_running_pace=True)
     key = os.getenv('OPENAI_API_KEY', '').strip()
     model=os.getenv('OPENAI_COACH_MODEL',DEFAULT_COACH_MODEL).strip() or DEFAULT_COACH_MODEL
     effort=os.getenv('OPENAI_COACH_REASONING_EFFORT',DEFAULT_REASONING_EFFORT if model==DEFAULT_COACH_MODEL else '').strip() or None
