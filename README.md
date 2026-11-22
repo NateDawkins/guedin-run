@@ -105,7 +105,28 @@ Validation : **124 tests Python et 28 tests JavaScript**. Recette navigateur iso
 
 ### Accès HTTPS privé et PWA : préparation du déploiement
 
-Le serveur actuel écoute uniquement sur `127.0.0.1` et **ne possède pas encore d’authentification utilisateur**. Les nouveaux en-têtes limitent les scripts chargés, l’intégration en iframe et les permissions navigateur ; les contrôles Host/Origin, les tailles et délais des corps de requêtes restent actifs. Ces protections ne remplacent pas une authentification. `http.server` est un serveur de développement : prévoir un serveur de production et une couche d’identité avant exposition distante. [Documentation Python](https://docs.python.org/3.13/library/http.server.html).
+#### Accès personnel sur iPhone avec Tailscale Serve
+
+Le serveur reste lié à `127.0.0.1`. Guedin Run peut accepter une adresse HTTPS de Tailscale Serve et un seul compte Tailscale autorisé. Toutes les pages et API à cette adresse vérifient l'identité fournie par Serve, l'hôte et le protocole. Les écritures exigent en plus l'origine exacte de la page. Les requêtes Funnel sont refusées. Sans les deux réglages, seul l'accès local direct fonctionne. Garder le port 8766 sur la boucle locale et réserver l'accès réseau à ses appareils de confiance. [Identité Tailscale Serve et frontière de confiance](https://tailscale.com/docs/features/tailscale-serve#identity-headers).
+
+1. Installer Tailscale sur [Windows](https://tailscale.com/docs/install/windows) et [iPhone](https://tailscale.com/docs/install/ios), puis connecter les deux appareils avec le même compte personnel. Depuis PowerShell, lire le nom DNS de ce PC et l'identité exacte du compte connecté :
+
+   ```powershell
+   $tailscaleExe = 'C:\Program Files\Tailscale\tailscale.exe'
+   $tailnetStatus = & $tailscaleExe status --json | ConvertFrom-Json
+   'https://' + $tailnetStatus.Self.DNSName.TrimEnd('.')
+   $tailnetStatus.User.($tailnetStatus.Self.UserID.ToString()).LoginName
+   ```
+
+2. Dans le fichier `.env` privé, ajouter `GUEDIN_TAILSCALE_ORIGIN` avec cette adresse, sans barre finale, et `GUEDIN_TAILSCALE_LOGIN` avec l'identifiant affiché. Relancer `run-app.cmd`.
+3. Dans PowerShell, vérifier les services existants avec `tailscale serve status` (utiliser `& $tailscaleExe` si le binaire n'est pas dans le PATH). Si la racine HTTPS du PC est libre, activer `& $tailscaleExe serve --bg --https=443 http://127.0.0.1:8766`. Suivre le lien d'autorisation HTTPS si Tailscale le demande. Les noms DNS des certificats apparaissent dans les journaux publics de certificats. Vérifier que l'adresse est indiquée comme accessible dans le tailnet et que `tailscale funnel status` ne la publie pas. [Commande Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) · [Certificats HTTPS](https://tailscale.com/docs/how-to/set-up-https-certificates).
+4. Avec Tailscale connecté sur l'iPhone, ouvrir l'adresse HTTPS dans Safari. Utiliser **Partager → Sur l'écran d'accueil → Ouvrir comme app web**. Vérifier l'affichage, l'ouverture d'une discussion et le microphone depuis l'icône installée. Pour la recette hors domicile, refaire le test en 4G/5G, Wi-Fi coupé. [Guide Apple](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/27/ios/27).
+
+Le PC et le serveur Python doivent être actifs. Test ultérieur souhaité : réveiller le PC câblé depuis l'iPhone en 4G/5G au moyen d'une box ou d'un relais local compatible Wake-on-LAN, puis vérifier l'accès avec Windows verrouillé. Le démarrage automatique Windows et ce relais se configurent séparément. Pour désactiver cet accès privé, retirer le proxy avec `& $tailscaleExe serve --https=443 off`, vider les deux valeurs dans `.env`, puis relancer l'application.
+
+#### Autres possibilités d’hébergement
+
+`http.server` est un serveur de développement. Hors du scénario privé Serve ci-dessus, prévoir un serveur de production et une couche d’identité avant toute exposition distante. [Documentation Python](https://docs.python.org/3.13/library/http.server.html).
 
 | Solution envisagée | Usage et contrainte |
 |---|---|
@@ -113,7 +134,7 @@ Le serveur actuel écoute uniquement sur `127.0.0.1` et **ne possède pas encore
 | Cloudflare Tunnel + Access sur `run.guedin.gay` | Accès dans Safari sans VPN, après authentification, avec une liste nominative de comptes autorisés. L’hôte peut être le PC, un serveur du groupe compatible ou un VPS ; sa disponibilité conditionne celle de l’application. |
 | Hébergement Python ou conteneur sur serveur permanent | Permet de se passer du PC. Conserver une identité avec accès restreint et un stockage persistant pour SQLite, les sessions Garmin et les données sportives. Un hébergeur statique seul ne suffit pas au serveur Python. |
 
-Sources : [Tailscale Serve et règles d’accès](https://tailscale.com/docs/features/tailscale-serve), [application protégée par Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/), [exemple de disque persistant Render](https://render.com/docs/disks). Aucune de ces connexions ni publication n’est activée dans cette étape.
+Sources : [Tailscale Serve et règles d’accès](https://tailscale.com/docs/features/tailscale-serve), [application protégée par Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/), [exemple de disque persistant Render](https://render.com/docs/disks).
 
 Pour le domaine Guedin, l’architecture proposée est un serveur permanent et un Tunnel protégé par Access, avec refus par défaut, adresses explicitement autorisées et MFA via le fournisseur d’identité. L’origine doit rester inaccessible directement ; valider le jeton Access signé, sa signature, son audience, son émetteur et son expiration, ou activer la validation dans `cloudflared`. Ne pas faire confiance à un simple en-tête d’adresse email. Prévoir une révocation des accès et des rôles : propriétaire, contributeur autorisé aux actions coûteuses, consultation seule. [Politiques Access](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/), [validation des jetons](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/).
 

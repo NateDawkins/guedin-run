@@ -1,8 +1,10 @@
-"""Loopback-only development server; serves web/ and a private test coach API."""
+"""Serve the app over loopback, optionally behind private Tailscale Serve."""
 import argparse
 import json
 import os
+import re
 import socket
+from dataclasses import dataclass
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
@@ -23,6 +25,34 @@ ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
 
 
+@dataclass(frozen=True)
+class ServeAccess:
+    origin: str
+    login: str
+
+    def __post_init__(self):
+        label = r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+        if not re.fullmatch(rf'https://{label}\.{label}\.ts\.net', self.origin):
+            raise ValueError('GUEDIN_TAILSCALE_ORIGIN doit être une adresse https://machine.reseau.ts.net sans chemin ni port.')
+        if not re.fullmatch(r'[!-~]+', self.login):
+            raise ValueError('GUEDIN_TAILSCALE_LOGIN doit contenir le nom de connexion Tailscale autorisé.')
+
+    @classmethod
+    def from_environment(cls):
+        origin = os.getenv('GUEDIN_TAILSCALE_ORIGIN', '').strip()
+        login = os.getenv('GUEDIN_TAILSCALE_LOGIN', '').strip()
+        return cls(origin, login) if origin or login else None
+
+    def matches(self, host, headers):
+        # Serve replaces these headers and connects from loopback. The application
+        # port must never be reachable from another machine or a generic proxy.
+        return (f'https://{host}' == self.origin
+                and headers.get_all('X-Forwarded-Host') == [host]
+                and headers.get_all('X-Forwarded-Proto') == ['https']
+                and headers.get_all('Tailscale-User-Login') == [self.login]
+                and 'Tailscale-Funnel-Request' not in headers)
+
+
 class LocalAppServer(ThreadingHTTPServer):
     # Windows SO_REUSEADDR can let two servers bind the same port, leaving an
     # older process handling requests. Fail visibly instead of sharing a port.
@@ -34,7 +64,8 @@ class LocalAppServer(ThreadingHTTPServer):
         super().server_bind()
 
 
-def handler_class(service, athlete=None, audio=None, workouts=None, calendar=None, sync=None, analysis=None, references=None):
+def handler_class(service, athlete=None, audio=None, workouts=None, calendar=None, sync=None, analysis=None,
+                  references=None, *, serve_access=None):
     class Handler(SimpleHTTPRequestHandler):
         extensions_map = {**SimpleHTTPRequestHandler.extensions_map,
                           '.js': 'text/javascript', '.css': 'text/css',
@@ -57,8 +88,19 @@ def handler_class(service, athlete=None, audio=None, workouts=None, calendar=Non
             self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
             super().end_headers()
 
-        def allowed_host(self):
-            return self.headers.get('Host') in (f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}')
+        def allowed_origin(self):
+            hosts = self.headers.get_all('Host', [])
+            if len(hosts) != 1 or self.client_address[0] != '127.0.0.1':
+                return None
+            host = hosts[0]
+            proxy_headers = ('Forwarded', 'X-Forwarded-Host', 'X-Forwarded-Proto', 'X-Forwarded-For',
+                             'Tailscale-User-Login', 'Tailscale-Funnel-Request')
+            local_hosts = (f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}')
+            if host in local_hosts and not any(name in self.headers for name in proxy_headers):
+                return f'http://{host}'
+            if serve_access and serve_access.matches(host, self.headers):
+                return serve_access.origin
+            return None
 
         def write_json(self, status, payload):
             data = json.dumps(payload, ensure_ascii=False).encode('utf-8')
@@ -69,8 +111,8 @@ def handler_class(service, athlete=None, audio=None, workouts=None, calendar=Non
             self.wfile.write(data)
 
         def do_GET(self):
-            if not self.allowed_host():
-                return self.write_json(403, {'error': 'Hôte refusé.'})
+            if not self.allowed_origin():
+                return self.write_json(403, {'error': 'Accès refusé.'})
             path = urlsplit(self.path).path
             try:
                 if path == '/api/health':
@@ -133,12 +175,13 @@ def handler_class(service, athlete=None, audio=None, workouts=None, calendar=Non
             super().do_GET()
 
         def do_HEAD(self):
+            if not self.allowed_origin():
+                return self.write_json(403, {'error': 'Accès refusé.'})
             return self.write_json(405, {'error': 'Méthode indisponible.'})
 
         def do_POST(self):
-            origin = self.headers.get('Origin')
-            expected = {f'http://127.0.0.1:{self.server.server_port}', f'http://localhost:{self.server.server_port}'}
-            if not self.allowed_host() or origin not in expected or self.headers.get('Sec-Fetch-Site') == 'cross-site':
+            origin = self.allowed_origin()
+            if not origin or self.headers.get_all('Origin') != [origin] or self.headers.get('Sec-Fetch-Site') == 'cross-site':
                 return self.write_json(403, {'error': 'Origine refusée.'})
             if self.path == '/api/transcriptions' and audio:
                 try:
@@ -231,6 +274,10 @@ def main():
     parser.add_argument('--port', type=int, default=8766)
     args = parser.parse_args()
     load_dotenv(ROOT / '.env')
+    try:
+        serve_access = ServeAccess.from_environment()
+    except ValueError as error:
+        parser.error(str(error))
     athlete = AthleteContext(ROOT / '.local/athlete.sqlite3', ROOT / '.local/profile.json', ROOT / '.local/activities.sqlite3')
     database = ROOT / '.local/coach-personal.sqlite3'
     planner = PlanningService(database, athlete.snapshot)
@@ -247,8 +294,11 @@ def main():
     analysis = AnalysisService(ROOT / '.local/analyses.sqlite3', athlete, planner, calendar, service)
     references = GarminReferences(athlete,workouts.lock)
     service.analysis_context_provider = analysis.conversation_context
-    server = LocalAppServer(('127.0.0.1', args.port), handler_class(service, athlete, audio, workouts, calendar, sync, analysis,references))
+    server = LocalAppServer(('127.0.0.1', args.port), handler_class(
+        service, athlete, audio, workouts, calendar, sync, analysis, references, serve_access=serve_access))
     print(f'Guedin Run : http://127.0.0.1:{args.port}/#coach', flush=True)
+    if serve_access:
+        print(f'Adresse configurée pour Tailscale Serve : {serve_access.origin}/', flush=True)
     print('Coach API · profil sportif et résumés Garmin locaux · Ctrl+C pour arrêter.', flush=True)
     try:
         server.serve_forever()
