@@ -10,7 +10,7 @@ from pathlib import Path
 
 from athlete_context import today, stamp
 from coach_service import CoachError
-from workout_contract import normalize_session, session_input
+from workout_contract import normalize_session, running_pace_issues, session_input
 from planning_constraints import constraint_errors, explanation_errors
 
 
@@ -55,8 +55,8 @@ PROPOSAL_TOOL = {
                 'distance_meters': {'type': ['integer', 'null'], 'description': 'Distance d’UNE répétition. Pour 2 × 3 km : 3000. null si prescription en durée.'},
                 'repetitions': {'type': 'integer', 'description': 'Nombre de répétitions. Pour 3 × 10 min : 3, jamais 10. Pour 2 × 3 km : 2.'},
                 'recovery_seconds': {'type': 'integer', 'description': 'Récupération entre répétitions uniquement ; 0 si repetitions=1.'},
-                'target': {'type': 'string', 'description': 'Allure en min/km ou effort expliqué, à définir si inconnu.'},
-                'recovery_target': {'type': 'string', 'description': 'Consigne de récupération ou chaîne vide.'}
+                'target': {'type': 'string', 'description': 'Si planning.require_running_pace est vrai, cible de course en m:ss min/km ou m:ss–m:ss min/km, sans autre texte. Autres sports : effort expliqué.'},
+                'recovery_target': {'type': 'string', 'description': 'Même format d’allure pour les récupérations de course si planning.require_running_pace est vrai. Chaîne vide sans récupération.'}
             })}
         })}
     })
@@ -107,8 +107,9 @@ def integer(value, minimum, maximum):
 
 
 class PlanningService:
-    def __init__(self, database, context_provider, clock=today):
+    def __init__(self, database, context_provider, clock=today, *, require_running_pace=False):
         self.database, self.context_provider, self.clock = Path(database), context_provider, clock
+        self.require_running_pace = require_running_pace
         self.database.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
             db.executescript('''
@@ -177,9 +178,12 @@ class PlanningService:
                     'error':'Un jour de repos doit être omis des séances ; il ne constitue pas un entraînement structuré.'})
                 continue
             try:
-                sessions.append(normalize_session(value))
+                session = normalize_session(value)
             except CoachError as error:
                 errors.append({'path': f'sessions[{index}]', 'date': value['date'], 'title': value.get('title'), 'error': str(error)})
+            else:
+                sessions.append(session)
+                errors.extend(self.pace_errors(session, index))
         errors += constraint_errors(sessions, constraints)
         if errors:
             error = CoachError('\n'.join(f'{e.get("date", "Semaine")} · {e.get("title", "Programme")} : {e["error"]}' for e in errors), 400)
@@ -200,6 +204,13 @@ class PlanningService:
             error.details = claims
             raise error
         return {'week_start': payload['week_start'], 'summary': summary, 'coaching': coaching, 'sessions': sorted(sessions, key=lambda s: s['date'])}
+
+    def pace_errors(self, session, index):
+        if not self.require_running_pace:
+            return []
+        return [{'path': f'sessions[{index}].{issue["path"]}', 'date': session['date'],
+                 'title': session['title'], 'error': issue['error']}
+                for issue in running_pace_issues(session)]
 
     def snapshot(self):
         now, window = self.window()
@@ -257,6 +268,9 @@ class PlanningService:
             p['request_constraints'] = self.proposal_constraints(r) if p['status'] == 'pending' else json.loads(r['request_constraints_json'])
             p.pop('request_constraints_json')
             p['constraint_errors'] = constraint_errors(p['sessions'], p['request_constraints']) + explanation_errors(p['sessions'], p['coaching'])
+            if p['status'] == 'pending':
+                for index, session in enumerate(p['sessions']):
+                    p['constraint_errors'].extend(self.pace_errors(session, index))
             p['integrity'] = {'valid': all(s['integrity']['valid'] for s in p['sessions']) and not p['constraint_errors']}
             stale = p['base_revision'] != snapshot['revision'] or p['context_hash'] != current_hash
             dates_passed = any(s['date'] < snapshot['today'] for s in p['sessions'])
@@ -271,6 +285,7 @@ class PlanningService:
     def context(self):
         state = self.state()
         return {k: v for k, v in state.items() if k != 'proposals'} | {
+            'require_running_pace': self.require_running_pace,
             'pending_proposals': [{k: p[k] for k in ('id', 'week_start', 'summary', 'sessions', 'coaching')}
                 for p in state['proposals'] if p['status'] == 'pending'][:2]}
 

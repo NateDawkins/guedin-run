@@ -8,6 +8,7 @@ LEGACY_BLOCK = {'label', 'seconds', 'repeat', 'recovery_seconds', 'target', 'rec
 V2_BLOCK = {'phase', 'label', 'duration_seconds', 'distance_meters', 'repetitions', 'recovery_seconds', 'target', 'recovery_target'}
 FRACTION = re.compile(r'(\d+)\s*(?:[x×*]|fois)\s*(\d+(?:[.,]\d+)?)\s*(minutes?|min|[\u2032\u2019\u0027]|km|m\b|secondes?|sec|s\b)(?:\s*(\d{1,2})\s*(?:s|sec|["”]))?', re.I)
 SINGLE_TIME = re.compile(r'(\d+(?:[.,]\d+)?)\s*(minutes?|min|[\u2032\u2019\u0027])(?![a-z])(?:\s*(\d{1,2})\s*(?:s|sec|["”]))?', re.I)
+PACE_TARGET = re.compile(r'(\d{1,2}):([0-5]\d)(?:\s*[-–—à]\s*(\d{1,2}):([0-5]\d))?\s*(?:min\s*)?/\s*km', re.I)
 
 
 def bounded_int(value, minimum, maximum, name):
@@ -97,6 +98,32 @@ def pace_range(target):
     values = [int(m) * 60 + int(s) for m, s in re.findall(r'(\d{1,2})[:\u0027\u2019\u2032](\d{2})', target) if int(s) < 60]
     values = [v for v in values if 120 <= v <= 1200]
     return (min(values), max(values)) if values else None
+
+
+def explicit_pace_target(target):
+    """Require one standalone pace or range the Garmin converter can encode."""
+    match = PACE_TARGET.fullmatch(target.strip())
+    if not match:
+        return False
+    bounds = [(match[1], match[2])]
+    if match[3] is not None:
+        bounds.append((match[3], match[4]))
+    return all(120 <= int(minutes) * 60 + int(seconds) <= 1200 for minutes, seconds in bounds)
+
+
+def running_pace_issues(session):
+    """Return locations of missing or invalid watch pace targets on a normalized session."""
+    if session['sport'] != 'running':
+        return []
+    issues = []
+    for index, block in enumerate(session['blocks']):
+        label = block['label']
+        if not explicit_pace_target(block['target']):
+            issues.append({'path': f'blocks[{index}].target', 'error': f'{label} : renseigner une allure ou une plage en min/km.'})
+        if block['repeat'] > 1 and block['recovery_seconds'] and not explicit_pace_target(block['recovery_target']):
+            issues.append({'path': f'blocks[{index}].recovery_target',
+                           'error': f'Récupération entre les fractions de « {label} » : renseigner une allure ou une plage en min/km.'})
+    return issues
 
 
 def workout_metrics(blocks):

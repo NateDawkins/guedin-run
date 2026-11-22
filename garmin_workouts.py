@@ -12,7 +12,7 @@ from datetime import date
 from athlete_context import stamp
 from coach_service import CoachError
 from garmin_session import connect, MfaRequired
-from workout_contract import normalize_session, session_input
+from workout_contract import normalize_session, running_pace_issues, session_input
 
 SPORT = {'sportTypeId': 1, 'sportTypeKey': 'running', 'displayOrder': 1}
 VERSION = 'running-transfer-v3-short-names'
@@ -258,6 +258,10 @@ class GarminWorkouts:
 
     def build(self,key,receipt=None):
         session=self.resolve(key)
+        if not receipt and self.planner.require_running_pace:
+            issues = running_pace_issues(session)
+            if issues:
+                raise CoachError('Allures à compléter avant l’envoi Garmin. ' + ' '.join(i['error'] for i in issues), 409)
         version=receipt.get('format_version',1) if receipt else 3
         revision=receipt.get('name_revision',1) if receipt else 1
         if not receipt:
