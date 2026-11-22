@@ -109,6 +109,8 @@ Validation : **124 tests Python et 28 tests JavaScript**. Recette navigateur iso
 
 Le serveur reste lié à `127.0.0.1`. Guedin Run peut accepter une adresse HTTPS de Tailscale Serve et un seul compte Tailscale autorisé. Toutes les pages et API à cette adresse vérifient l'identité fournie par Serve, l'hôte et le protocole. Les écritures exigent en plus l'origine exacte de la page. Les requêtes Funnel sont refusées. Sans les deux réglages, seul l'accès local direct fonctionne. Garder le port 8766 sur la boucle locale et réserver l'accès réseau à ses appareils de confiance. [Identité Tailscale Serve et frontière de confiance](https://tailscale.com/docs/features/tailscale-serve#identity-headers).
 
+Sous Windows, le serveur accepte une file d'attente adaptée au chargement simultané des scripts via Serve. Une file trop petite pouvait provoquer des erreurs 502 à l'ouverture et laisser l'interface sur la démonstration. Après mise à jour, relancer le serveur et recharger la page ou rouvrir l'app web sur l'iPhone.
+
 1. Installer Tailscale sur [Windows](https://tailscale.com/docs/install/windows) et [iPhone](https://tailscale.com/docs/install/ios), puis connecter les deux appareils avec le même compte personnel. Depuis PowerShell, lire le nom DNS de ce PC et l'identité exacte du compte connecté :
 
    ```powershell

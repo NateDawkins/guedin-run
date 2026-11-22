@@ -54,6 +54,10 @@ class ServeAccess:
 
 
 class LocalAppServer(ThreadingHTTPServer):
+    # Serve can open several loopback connections at once while a browser
+    # downloads the app scripts. The default queue of five can overflow on Windows.
+    request_queue_size = 64
+
     # Windows SO_REUSEADDR can let two servers bind the same port, leaving an
     # older process handling requests. Fail visibly instead of sharing a port.
     allow_reuse_address = False
