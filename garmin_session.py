@@ -17,10 +17,10 @@ class MfaRequired(Exception):
 
 
 def connect(interactive=False):
-    logging.disable(logging.CRITICAL)
+    logging.getLogger('garminconnect').setLevel(logging.CRITICAL + 1)
     load_dotenv(ROOT / '.env', override=False, interpolate=False)
     tokens = ROOT / '.local' / 'garmin-tokens'
-    tokens.mkdir(parents=True, exist_ok=True)
+    tokens.mkdir(parents=True, mode=0o700, exist_ok=True)
 
     def mfa(*_args, **_kwargs):
         if not interactive or not sys.stdin.isatty():

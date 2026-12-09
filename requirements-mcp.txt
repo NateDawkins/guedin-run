@@ -1,0 +1,2 @@
+-r requirements.lock.txt
+fastmcp==2.14.7

@@ -165,6 +165,39 @@ def normalize_references(resources, current_date):
     return groups,notices
 
 
+def reference_error(error):
+    name = type(error).__name__
+    if 'MfaRequired' in name or 'Authentication' in name:
+        return 'Connexion Garmin à renouveler avec .\\run-garmin.cmd --interactive.'
+    if 'TooManyRequests' in name:
+        return 'Garmin limite les requêtes. Attendez avant une nouvelle tentative.'
+    return 'Donnée Garmin indisponible pour le moment.'
+
+
+def read_references(client, current_date):
+    """Fetch independently available reference groups without changing the athlete profile."""
+    resources, errors = {}, []
+    day = current_date.isoformat()
+    week_start = (current_date - timedelta(days=6)).isoformat()
+    calls = [
+        ('zones', 'Zones cardiaques', lambda: client.get_heart_rate_zones_v2(generate_defaults=False)),
+        # Raw entries preserve separate dates for heart rate and pace.
+        ('threshold', 'Seuil lactique', lambda: client.connectapi(
+            f'{client.garmin_connect_biometric_url}/latestLactateThreshold')),
+        ('vo2', 'VO₂ max', lambda: client.get_max_metrics_latest(day)),
+        ('rest', 'FC au repos', lambda: client.get_rhr_daily(week_start, day)),
+    ]
+    for key, label, read in calls:
+        try:
+            resources[key] = read()
+        except Exception as error:
+            errors.append(f'{label} : {reference_error(error)}')
+            if any(term in type(error).__name__ for term in ('Authentication', 'TooManyRequests', 'MfaRequired')):
+                break
+    groups, notices = normalize_references(resources, current_date)
+    return groups, notices, errors
+
+
 class GarminReferences:
     def __init__(self, athlete, network_lock, client_factory=connect, clock=today):
         self.athlete,self.lock,self.client_factory,self.clock = athlete,network_lock,client_factory,clock
@@ -180,24 +213,8 @@ class GarminReferences:
             try:
                 client = self.client_factory()
             except Exception as error:
-                raise CoachError(self.connection_error(error),503) from None
-            resources,errors = {},[]
-            calls = [
-                ('zones',lambda:client.get_heart_rate_zones_v2(generate_defaults=False)),
-                # Read raw entries to preserve separate HR and pace dates; the convenience method merges them.
-                ('threshold',lambda:client.connectapi(f'{client.garmin_connect_biometric_url}/latestLactateThreshold')),
-                ('vo2',lambda:client.get_max_metrics_latest(current_date.isoformat())),
-                ('rest',lambda:client.get_rhr_daily((current_date-timedelta(days=6)).isoformat(),current_date.isoformat())),
-            ]
-            for key,read in calls:
-                try:
-                    resources[key] = read()
-                except Exception as error:
-                    label={'zones':'Zones cardiaques','threshold':'Seuil lactique','vo2':'VO₂ max','rest':'FC au repos'}[key]
-                    errors.append(f'{label} : {self.connection_error(error)}')
-                    if any(term in type(error).__name__ for term in ('Authentication','TooManyRequests','MfaRequired')):
-                        break
-            groups,notices = normalize_references(resources,current_date)
+                raise CoachError(reference_error(error),503) from None
+            groups,notices,errors = read_references(client,current_date)
             if not groups:
                 raise CoachError('Aucun repère exploitable reçu. Votre profil est conservé. '+(' '.join(errors) if errors else 'Vérifiez les données disponibles dans Garmin Connect.'),503)
             state = self.athlete.state()
@@ -215,15 +232,6 @@ class GarminReferences:
             return preview
         finally:
             self.lock.release()
-
-    @staticmethod
-    def connection_error(error):
-        name = type(error).__name__
-        if 'MfaRequired' in name or 'Authentication' in name:
-            return 'Connexion Garmin à renouveler avec .\\run-garmin.cmd --interactive.'
-        if 'TooManyRequests' in name:
-            return 'Garmin limite les requêtes. Attendez avant une nouvelle tentative.'
-        return 'Donnée Garmin indisponible pour le moment.'
 
     def apply(self,data):
         keys = data.get('groups')
