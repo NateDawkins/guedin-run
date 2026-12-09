@@ -1,5 +1,7 @@
 # Guedin Run — maquette et prototype Garmin
 
+[Installer le serveur MCP Garmin pour ChatGPT](docs/GARMIN_MCP.md) pour consulter les activités et repères Garmin, créer des entraînements de course et les planifier.
+
 ## Allures pour la montre — 22 novembre 2026
 
 Les propositions de course en mode personnel exigent une allure (`m:ss min/km`) ou une plage (`m:ss–m:ss min/km`) pour chaque bloc, échauffement et retour au calme compris, et chaque récupération entre fractions. Les repères disponibles guident la proposition. Si un repère fiable manque, le coach doit demander une précision. Les autres sports restent au calendrier sans cible d’allure obligatoire.
